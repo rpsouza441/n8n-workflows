@@ -1,0 +1,344 @@
+{
+  "name": "Busca_chamado_futura_com_notificacao",
+  "nodes": [
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Script 1: Apenas extrai os dados em campos separados, incluindo o link do portal.\n\nconst html = $json.body?.content || '';\n\n/**\n * Funções auxiliares para extração.\n */\nfunction limparTexto(texto) {\n  if (!texto) return '';\n  return texto.replace(/<p[^>]*>/gi, '\\n').replace(/<br\\s*\\/?>/gi, '\\n').replace(/&nbsp;/gi, ' ').replace(/<[^>]+>/g, '').replace(/\\n{2,}/g, '\\n').trim();\n}\n\nfunction extrairAssunto(html) {\n  const match = html.match(/<strong><span[^>]*>Assunto:<\\/span><\\/strong><span[^>]*>([\\s\\S]*?)<\\/span>/i);\n  return limparTexto(match?.[1]);\n}\n\nfunction extrairDescricaoDaTabela(html) {\n  const match = html.match(/<strong><span[^>]*>Descrição:<\\/span><\\/strong>([\\s\\S]*?)<\\/td>/i);\n  return limparTexto(match?.[1]);\n}\n\nfunction extrairConteudoForaDaTabela(html) {\n  const partes = html.split(/<\\/table>/i);\n  if (partes.length > 1) {\n    return limparTexto(partes[1]);\n  }\n  return '';\n}\n\n/**\n * Extrai o primeiro link do portal encontrado no corpo do e-mail.\n * @param {string} html O conteúdo HTML do e-mail.\n * @returns {string} O link do portal.\n */\nfunction extrairLinkDoPortal(html) {\n  const match = html.match(/<a class=\"wpsc_link\" href=\"([^\"]+)\"/i);\n  if (match && match[1]) {\n    return match[1].replace(/&amp;/g, '&').trim();\n  }\n  return '';\n}\n\n/**\n * NOVO: Extrai todos os emails do remetente, do campo \"de\" e dos destinatários,\n * e retorna uma lista de emails com nome e endereço.\n * @param {object} json O objeto de e-mail de entrada.\n * @returns {Array<object>} Uma lista de objetos com 'name' e 'address'.\n */\nfunction extrairEmailsECompletos(json) {\n  const emailsMap = {};\n  \n  if (json.sender?.emailAddress) {\n    emailsMap[json.sender.emailAddress.address] = {\n      name: json.sender.emailAddress.name,\n      address: json.sender.emailAddress.address,\n    };\n  }\n  \n  if (json.from?.emailAddress) {\n    emailsMap[json.from.emailAddress.address] = {\n      name: json.from.emailAddress.name,\n      address: json.from.emailAddress.address,\n    };\n  }\n  \n  if (Array.isArray(json.toRecipients)) {\n    json.toRecipients.forEach(recipient => {\n      if (recipient?.emailAddress) {\n        emailsMap[recipient.emailAddress.address] = {\n          name: recipient.emailAddress.name,\n          address: recipient.emailAddress.address,\n        };\n      }\n    });\n  }\n  \n  return Object.values(emailsMap);\n}\n\n\n// --- LÓGICA PRINCIPAL DE EXTRAÇÃO ---\n\n// 1. Extrai cada parte em sua própria variável.\nlet titulo = extrairAssunto(html);\nif (titulo) {\n  titulo = titulo.charAt(0).toUpperCase() + titulo.slice(1);\n}\nconst descricao_tabela = extrairDescricaoDaTabela(html);\nconst historico_adicional = extrairConteudoForaDaTabela(html);\nconst link = extrairLinkDoPortal(html);\n// Chamada para a nova função de extração de emails.\nconst emailsCompletos = extrairEmailsECompletos($json);\n\n\n// 2. Retorna o objeto com os campos separados, agora incluindo o campo \"emails\".\nreturn {\n  titulo: titulo,\n  link: link,\n  descricao_tabela: descricao_tabela,\n  historico_adicional: historico_adicional,\n  emails: emailsCompletos, \n  id_entidade: 141,\n  id_requerente: 316,\n  id_categoria_ti: 2,\n  id_grupo_observador: 5,\n  tipo: 1,\n  status: 1\n};"
+      },
+      "id": "9fd04f58-d5ff-47ab-ac70-6191f5ff6395",
+      "name": "Filter & Extract Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        360
+      ],
+      "alwaysOutputData": true,
+      "notesInFlow": false
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": true,
+        "output": "fields",
+        "fields": [
+          "from",
+          "subject",
+          "body",
+          "receivedDateTime",
+          "toRecipients",
+          "sender"
+        ],
+        "filtersUI": {
+          "values": {
+            "filters": {
+              "custom": "=receivedDateTime ge {{ $now.minus({ hours: 24 }).toISO() }} and sender/emailAddress/address eq '<EMAIL-REMETENTE-FILTRO>'\n"
+            }
+          }
+        },
+        "options": {}
+      },
+      "id": "93565a81-1c35-43ec-b6a6-b21bfda9b66c",
+      "name": "Get Emails (Microsoft Outlook)",
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        360
+      ],
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "pTo1mtoMgYEle396",
+          "name": "Account informatica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "=*/20 7-18 * * 1-5\n"
+            }
+          ]
+        }
+      },
+      "id": "136a5ad7-8836-4e5d-b8ed-b047dac8b57e",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        820,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "<WEBHOOK-URL>",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "<X-API-KEY>"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{\n  {\n    \"titulo\": $json.titulo,\n    \"descricao\": `${$json.descricao}`,\n    \"id_entidade\": <ID-ENTIDADE>,\n    \"id_requerente\": <ID-REQUERENTE>,\n    \"id_categoria_ti\": <ID-CATEGORIA-ITIL>,\n    \"id_grupo_observador\": <ID-OBSERVADOR>,\n    \"tipo\": <ID-TIPO>,\n    \"status\": <ID-STATUS>\n  }\n}}",
+        "options": {}
+      },
+      "id": "edeafd40-8c62-49ed-95c1-431e41a75499",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1740,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Script 2: Agrupa e une os campos, com sanitização avançada e link no final da descrição.\n\n/**\n * Limpa um bloco de texto, removendo cabeçalhos e links para isolar o conteúdo principal.\n * @param {string} texto O texto a ser limpo.\n * @returns {string} O texto principal, sem cabeçalhos ou links.\n */\nfunction sanitizarTexto(texto) {\n  if (!texto) return '';\n  let textoLimpo = texto;\n  textoLimpo = textoLimpo.replace(/^.*?escreveu:\\s*/i, '');\n  textoLimpo = textoLimpo.replace(/https?:\\/\\/[^\\s]+/g, '');\n  textoLimpo = textoLimpo.replace(/\\s*\\w+\\s+relatado\\s+\\d{2}\\/\\d{2}\\/\\d{4}.*/gi, '');\n  return textoLimpo.trim();\n}\n\nconst grupos = {};\n\n// Passo 1: Agrupar todos os itens por título e coletar as informações.\nfor (const item of items) {\n  const { json } = item;\n  const { titulo } = json;\n\n  if (!grupos[titulo]) {\n    grupos[titulo] = {\n      itensDoGrupo: [],\n      emailsUnicos: new Set(), // Novo: Inicializa um Set para emails.\n      ...json, // Pega os IDs, link, etc., do primeiro item que criou o grupo.\n    };\n  }\n  grupos[titulo].itensDoGrupo.push(json);\n  \n  // Novo: Adiciona os emails do item atual ao Set do grupo.\n  if (Array.isArray(json.emails)) {\n    json.emails.forEach(email => grupos[titulo].emailsUnicos.add(email));\n  }\n}\n\n// Passo 2: Processar cada grupo para montar a descrição final e a lista de emails.\nconst resultadoFinal = Object.values(grupos).map(grupo => {\n\n  const partesUnicasSanitizadas = new Set();\n  \n  for (const item of grupo.itensDoGrupo) {\n    if (item.descricao_tabela) {\n      partesUnicasSanitizadas.add(sanitizarTexto(item.descricao_tabela));\n    }\n    if (item.historico_adicional) {\n      partesUnicasSanitizadas.add(sanitizarTexto(item.historico_adicional));\n    }\n  }\n\n  // Une todas as partes únicas (e não vazias) com um separador claro.\n  let descricaoCompleta = [...partesUnicasSanitizadas]\n    .filter(parte => parte)\n    .join('\\n\\n---\\n\\n');\n  \n  // Adiciona o link ao final da descrição com uma quebra de linha.\n  if (grupo.link) {\n    descricaoCompleta += '\\n' + grupo.link;\n  }\n\n  // Monta o objeto JSON final para este grupo.\n  const jsonFinal = {\n    titulo: grupo.titulo,\n    descricao: descricaoCompleta,\n    emails: Array.from(grupo.emailsUnicos), // Novo: Converte o Set para um array de emails únicos.\n    id_entidade: grupo.id_entidade,\n    id_requerente: grupo.id_requerente,\n    id_categoria_ti: grupo.id_categoria_ti,\n    id_grupo_observador: grupo.id_grupo_observador,\n    tipo: grupo.tipo,\n    status: grupo.status,\n  };\n\n  return { json: jsonFinal };\n});\n\nreturn resultadoFinal;"
+      },
+      "id": "c361bc16-120c-4165-8792-c7a501d51f8c",
+      "name": "Une se titulo repetido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const emailOriginal = $('Get Emails (Microsoft Outlook)').first().json;\nconst dadosChamado = $('Une se titulo repetido').first().json;\nconst respostaWebhook = $('HTTP Request').first().json;\n\n// Acessa a lista de emails do chamado\nconst listaDeEmails = dadosChamado.emails;\n\n// Adiciona o email 'email@example.com.br' se ele não estiver na lista\nif (!listaDeEmails.some(email => email.address === 'email@example.com.br')) {\n  listaDeEmails.push({\n    \"name\": \"Email Example\",\n    \"address\": \"email@example.com.br\"\n  });\n}\n\n// Remove o email 'remover@email.com.br' da lista, verificando a propriedade 'address'\nconst listaDeEmailsFinal = listaDeEmails.filter(email => email.address !== 'remover@example.com.br');\n\n// Encontra o remetente original na lista de emails limpa\nconst remetenteOriginal = listaDeEmailsFinal.find(email => email.address !== 'remover@example.com.br');\n\nconst remetente = remetenteOriginal?.address || 'N/A';\nconst remetenteNome = remetenteOriginal?.name || 'N/A';\n\n\nreturn [{\n  json: {\n    // Dados do email original\n    emailId: emailOriginal.id,\n    \n    // Dados do remetente do chamado, obtidos da lista de emails\n    remetenteNome: remetenteNome,\n    remetente: remetente,\n\n    // Dados do chamado\n    titulo: dadosChamado.titulo,\n    descricao: dadosChamado.descricao,\n\n    // Lista de emails unificados e limpos\n    emails: listaDeEmailsFinal,\n\n    // Dados da resposta do webhook\n    idChamadoGlpi: respostaWebhook.id_chamado_glpi,\n\n    // Data/hora atual\n    dataHoraAtual: new Date().toLocaleString('pt-BR')\n  }\n}];"
+      },
+      "id": "c195230e-38c4-4136-9da1-ee118640a45f",
+      "name": "Prepare Email Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status_retorno }}",
+                    "rightValue": "sucesso",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "bcb956ef-0926-48fc-b730-f58c886e1072",
+                    "leftValue": "={{ $json.status_retorno }}",
+                    "rightValue": "duplicado",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "271c7fdb-0842-4048-a352-0937422f84ea",
+      "name": "Check Webhook Response",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1960,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chatMessage",
+        "chatId": {
+          "__rl": true,
+          "value": "<TEAMS-CHAT-ID>",
+          "mode": "list",
+          "cachedResultName": "(group)",
+          "cachedResultUrl": "<TEAMS-GROUP-URL>"
+        },
+        "contentType": "html",
+        "message": "=<div>\n    <p><b>Novo Chamado</b></p>\n    <p><b>Assunto:</b> {{ $json.titulo }}</p>\n    <p><b>ID do Chamado:</b> {{ $json.idChamadoGlpi }}</p>\n    <p><b>Solicitante:</b> {{ $json.remetenteNome }}</p>\n</div>",
+        "options": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "0169058e-e596-4e95-b660-93dfd9ff2487",
+      "name": "Notifica Teams",
+      "type": "n8n-nodes-base.microsoftTeams",
+      "typeVersion": 2,
+      "position": [
+        2780,
+        560
+      ],
+      "credentials": {
+        "microsoftTeamsOAuth2Api": {
+          "id": "RvX4dNwSFgAR25wP",
+          "name": "Informatica Microsoft Teams "
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toRecipients": "={{ $json.emails.map(email => email.address).join(', ') }}",
+        "subject": "=Novo Chamado #{{ $json.idChamadoGlpi }} - {{ $json.titulo }}",
+        "bodyContent": "=Seu chamado foi registrado com sucesso.\n\nOs responsáveis pelo setor já foram notificados e faremos o contato assim que possível.\n\nID: {{ $json.idChamadoGlpi }}\n\nAssunto: {{ $json.titulo }}\n\nSolicitante: {{ $json.remetenteNome }} ({{ $json.remetente }})\n\nEste é um e-mail automático. Por favor, não responda.",
+        "additionalFields": {
+          "bccRecipients": "<EMAIL-CCO>"
+        }
+      },
+      "id": "273b9e66-2d7c-48e5-9d34-8a942cd44f01",
+      "name": "Notifica por email",
+      "type": "n8n-nodes-base.microsoftOutlook",
+      "typeVersion": 2,
+      "position": [
+        2820,
+        140
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "microsoftOutlookOAuth2Api": {
+          "id": "pTo1mtoMgYEle396",
+          "name": "Account informatica"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Get Emails (Microsoft Outlook)": {
+      "main": [
+        [
+          {
+            "node": "Filter & Extract Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Get Emails (Microsoft Outlook)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Extract Data": {
+      "main": [
+        [
+          {
+            "node": "Une se titulo repetido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Une se titulo repetido": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Check Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Email Data": {
+      "main": [
+        [
+          {
+            "node": "Notifica por email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notifica Teams",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Webhook Response": {
+      "main": [
+        [
+          {
+            "node": "Prepare Email Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "0ee3463c-7b8e-4e28-a107-71413208e5fb",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "87697bc747b4437169f1eff32e5428c83da0e09c06718b1f41782f11d83cdced"
+  },
+  "id": "vxDLrbTxNnTEdOHX",
+  "tags": []
+}

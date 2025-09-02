@@ -1,0 +1,565 @@
+{
+  "name": "Webhook-cria-chamado",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "={{ `<GLPI-BASE-URL>` }}/apirest.php/initSession",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "App-Token",
+              "value": "<GLPI-APP-TOKEN>"
+            },
+            {
+              "name": "Authorization",
+              "value": "user_token <GLPI-USER-TOKEN>"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "id": "5d4cc399-2f1c-41b9-a80c-c7ed323a656a",
+      "name": "Obter Session Token GLPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        700
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ `<GLPI-BASE-URL>` }}/apirest.php/Ticket/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "App-Token",
+              "value": "<GLPI-APP-TOKEN>"
+            },
+            {
+              "name": "Session-Token",
+              "value": "={{ $('Obter Session Token GLPI').first().json.session_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $('Preenche chamado').item.json.glpi_input_final }}",
+        "options": {}
+      },
+      "id": "ff691df3-61c7-4f10-998f-f9f8b2b444c1",
+      "name": "Criar Chamado GLPI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3640,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3e8e17e7-7ad8-4b13-872b-5a81c0f9ccad",
+              "name": "chaves_de_acesso",
+              "value": "['<WEBHOOK-API-KEY-1>', '<WEBHOOK-API-KEY-2>', '<WEBHOOK-API-KEY-3>']",
+              "type": "array"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "2d01289a-2b5f-4ddd-b53d-ec8dbbfee37e",
+      "name": "Chave de acesso",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1060,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// --- Extração de Dados ---\nconst itemJson = items[0].json;\nconst chavesValidas = itemJson.chaves_de_acesso || [];\nconst headers = itemJson.headers || {};\nconst body = itemJson.body || {};\n\n// Normaliza headers para busca case-insensitive\nconst lowercaseHeaders = {};\nfor (const key in headers) {\n  lowercaseHeaders[key.toLowerCase()] = headers[key];\n}\nconst apiKey = lowercaseHeaders['x-api-key'] || null;\n\n\n// --- Lógica de Validação em Etapas ---\n\n// 1. Validação da Chave de Segurança\nif (!chavesValidas.includes(apiKey)) {\n  // Retorna um objeto com status de erro e para a execução.\n  return [{\n    json: {\n      status: 'acesso_negado',\n      motivo: 'Chave de acesso inválida ou ausente.'\n    }\n  }];\n}\n\n// 2. Validação dos Campos Obrigatórios do Body\n// Verificamos se 'titulo' ou 'descricao' são vazios ou se 'id_entidade' não foi fornecido.\nif (!body.titulo || !body.descricao || body.id_entidade == null) {\n  // Retorna um objeto com status de erro e para a execução.\n  return [{\n    json: {\n      status: 'dados_incompletos',\n      motivo: 'Os campos obrigatórios (titulo, descricao, id_entidade) devem ser preenchidos.',\n      dados_recebidos: body // Inclui o body recebido para facilitar a depuração\n    }\n  }];\n}\n\n// 3. Sucesso: Todos os testes passaram\n// Retorna um status 'ok' e APENAS o objeto 'body' da requisição original.\nreturn [{\n  json: {\n    status: 'ok',\n    body: body\n  }\n}];"
+      },
+      "id": "366f4f52-16b4-4cc3-a889-13d0aac12a04",
+      "name": "Verifica Chave",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status_retorno\": \"erro\",\n  \"mensagem\": \"{{ $json.motivo }}\"\n}",
+        "options": {}
+      },
+      "id": "cfdd38fc-5f96-49f7-93ea-f26b50a1bcd2",
+      "name": "acesso_negado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1940,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status_retorno\": \"erro_de_dados\",\n  \"mensagem\": \"{{ $json.motivo }}\",\n  \"dados_recebidos\": \"{{ $json.dados_recebidos.keys()}}\"\n}",
+        "options": {}
+      },
+      "id": "ba20636f-6435-4eff-8301-192c35bb1299",
+      "name": "erro_de_dados",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1940,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status_retorno\": \"sucesso\",\n  \"mensagem\": \"Chamado criado no GLPI com sucesso.\",\n  \"id_chamado_glpi\": {{ $('Criar Chamado GLPI').item.json.id }},\n  \"mensagem_glpi\": \"{{ $('Criar Chamado GLPI').item.json.message }}\"\n}",
+        "options": {}
+      },
+      "id": "4f55cb47-21dc-4f7a-a943-ede74d6feec5",
+      "name": "ok",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3940,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "acesso_negado",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "0bd8d9b6-b878-488f-a24d-f1f5d4588675",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "dados_incompletos",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "2a1157de-c3d2-420f-85b2-61191f3c8f5e",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "ok",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c382ca65-2ddf-489f-9b85-6ecfb6d7a10f",
+      "name": "Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1520,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// --- MUDANÇA PRINCIPAL AQUI ---\n// Em vez de usar o input que chega, buscamos o resultado do nó \"Mescla\" pelo nome.\nconst dadosDoMerge = $('Mescla').first().json;\n\n// Pega o corpo do chamado original de dentro dos dados do Merge.\nconst dadosRecebidos = dadosDoMerge.body || {};\n\n// --- O RESTO DO CÓDIGO É EXATAMENTE O MESMO DE ANTES ---\n\n// CONSTRUÇÃO DO OBJETO PARA A API DO GLPI\nconst glpiInput = {\nname: dadosRecebidos.titulo.charAt(0).toUpperCase() + dadosRecebidos.titulo.slice(1),\n  content: dadosRecebidos.descricao,\n  entities_id: dadosRecebidos.id_entidade\n};\n\n// Adiciona os campos opcionais APENAS se eles foram fornecidos no webhook.\nif (dadosRecebidos.id_requerente != null) {\n  glpiInput._users_id_requester = dadosRecebidos.id_requerente;\n}\nif (dadosRecebidos.id_categoria_ti != null) {\n  glpiInput.itilcategories_id = dadosRecebidos.id_categoria_ti;\n}\nif (dadosRecebidos.id_grupo_observador != null) {\n  glpiInput._groups_id_observer = [dadosRecebidos.id_grupo_observador];\n}\nif (dadosRecebidos.tipo != null) {\n  glpiInput.type = dadosRecebidos.tipo;\n}\nif (dadosRecebidos.status != null) {\n  glpiInput.status = dadosRecebidos.status;\n}\n\n// PREPARAÇÃO DA SAÍDA\n// Adicionamos o corpo formatado ao item que veio do Merge, \n// para garantir que o session_token continue disponível para o próximo nó.\ndadosDoMerge.glpi_input_final = {\n    input: glpiInput\n};\n\n// Retorna o item completo, com todos os dados necessários para o nó \"Criar Chamado\".\nreturn [{\n  json: dadosDoMerge\n}];"
+      },
+      "id": "69a01d38-04d5-4e5a-9e27-5787b7c01d30",
+      "name": "Preenche chamado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3380,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ `<GLPI-BASE-URL>` }}/apirest.php/search/Ticket",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "App-Token",
+              "value": "<GLPI-APP-TOKEN>"
+            },
+            {
+              "name": "Session-Token",
+              "value": "={{ $json.session_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.search_payload }}",
+        "options": {}
+      },
+      "id": "fefbf952-9dcd-48d4-839a-71f64cbd328d",
+      "name": "Pesquisar Chamado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2560,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e9b2c4de-fd49-4a1a-8e06-d031eedd5acb",
+              "leftValue": "={{ $json.duplicado }}",
+              "rightValue": {},
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6ec38ea7-1b1c-4e82-b6d5-f86408a69635",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3020,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"status_retorno\": \"duplicado\",\n  \"mensagem\": \"Um chamado com descrição similar já existe no GLPI.\",\n  \"id_chamado_existente\": {{ $('Pesquisar Chamado').item.json.data[0][2] }}\n}",
+        "options": {}
+      },
+      "id": "44dedd7d-66b9-41ae-9389-71201fd37235",
+      "name": "Duplicado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3400,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "/*\n* CORREÇÃO:\n* Trocamos a variável \"$json\" por \"items[0].json\".\n* A variável \"items\" contém o array com todos os dados de entrada quando o modo\n* é \"Run Once for All Items\", e \"items[0]\" se refere ao primeiro (e neste caso, único) item.\n*/\n\nreturn [\n  {\n    json: {\n      search_payload: {\n        criteria: [\n          {\n            field: \"1\", // Campo \"Título\" no GLPI\n            searchtype: \"contains\",\n            value: items[0].json.body.titulo\n          },\n          {\n            link: \"AND\",\n            field: \"21\", // Campo \"Descrição\" no GLPI\n            searchtype: \"contains\",\n            // ALTERAÇÃO: Usa apenas os primeiros 30 caracteres da descrição para a busca.\n            value: items[0].json.body.descricao.substring(0, 30)\n          }\n        ],\n        // Garante que os campos importantes sejam retornados na resposta da busca.\n        forcedisplay: [1, 2, 12, 15, 21]\n      },\n      // Mantém o corpo original e o token de sessão para os próximos passos.\n      body: items[0].json.body,\n      session_token: items[0].json.session_token\n    }\n  }\n];"
+      },
+      "id": "8a7b891d-cab2-4f35-a55e-4f4288388a95",
+      "name": "Monta_Busca",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "9d2e2934-5fd0-4138-840c-beb047b277e5",
+      "name": "Mescla",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2120,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const entrada = items[0].json;\n\n// Descrição atual do novo chamado (a ser comparada)\nconst atualDescricao = entrada.body?.descricao?.trim().toLowerCase() || '';\n\n// Lista de chamados retornados pela busca\nconst resultados = entrada.data || [];\n\nlet isDuplicado = false;\n\nfor (const chamado of resultados) {\n  const descricaoExistente = chamado[\"21\"]?.trim().toLowerCase() || '';\n\n  if (descricaoExistente.includes(atualDescricao)) {\n    isDuplicado = true;\n    break;\n  }\n}\n\n// Retornar item com flag de duplicado para o próximo nó\nreturn [\n  {\n    json: {\n      body: entrada.body,\n      session_token: entrada.session_token,\n      duplicado: isDuplicado\n    }\n  }\n];\n"
+      },
+      "id": "a49afb00-207e-4441-81a7-ed2497f4f91e",
+      "name": "Verifica Duplicidade por Descrição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "abre-chamado",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "78e64dce-7583-4f52-a979-d5aa14357965",
+      "name": "Gatilho",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        840,
+        340
+      ],
+      "webhookId": "5ce3a391-53d4-4b9f-9579-8a59950434c4"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Obter Session Token GLPI": {
+      "main": [
+        [
+          {
+            "node": "Mescla",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Chave de acesso": {
+      "main": [
+        [
+          {
+            "node": "Verifica Chave",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifica Chave": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "acesso_negado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "erro_de_dados",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Obter Session Token GLPI",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Mescla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Chamado GLPI": {
+      "main": [
+        [
+          {
+            "node": "ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preenche chamado": {
+      "main": [
+        [
+          {
+            "node": "Criar Chamado GLPI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pesquisar Chamado": {
+      "main": [
+        [
+          {
+            "node": "Verifica Duplicidade por Descrição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Duplicado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preenche chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monta_Busca": {
+      "main": [
+        [
+          {
+            "node": "Pesquisar Chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mescla": {
+      "main": [
+        [
+          {
+            "node": "Monta_Busca",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verifica Duplicidade por Descrição": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gatilho": {
+      "main": [
+        [
+          {
+            "node": "Chave de acesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "884bef03-1d97-4796-b832-5c29d149dfc0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "87697bc747b4437169f1eff32e5428c83da0e09c06718b1f41782f11d83cdced"
+  },
+  "id": "Lhrtzck5PPNEnklI",
+  "tags": []
+}
